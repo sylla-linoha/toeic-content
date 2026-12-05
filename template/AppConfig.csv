@@ -1,0 +1,6 @@
+config_key,config_value,description,updated_at
+schema_version,1,JSON contract schema version,
+content_version,2026.12.1,Immutable content release version,
+package_id,toeic-sample,Stable package ID,
+min_app_version,0.1.0,Minimum compatible app version,
+assets_base_url,https://OWNER.github.io/REPOSITORY/assets/,Public HTTPS asset base URL,

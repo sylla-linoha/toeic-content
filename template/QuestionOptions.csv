@@ -1,0 +1,3 @@
+option_id,question_id,option_label,option_text,option_image_asset_id,is_correct,explanation
+sample-question-a,sample-question,A,review,,TRUE,
+sample-question-b,sample-question,B,reviews,,FALSE,
