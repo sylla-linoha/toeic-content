@@ -1,4 +1,5 @@
 var ALLOWED_TEST_TYPES = ['practice', 'diagnostic', 'full_mock'];
+var TOEIC_FULL_MOCK_QUESTION_COUNTS = [6, 25, 39, 30, 30, 16, 54];
 var ALLOWED_QUESTION_TYPES = [
   'image_based',
   'question_response',
@@ -8,7 +9,6 @@ var ALLOWED_QUESTION_TYPES = [
   'text_completion',
   'reading_comprehension'
 ];
-var ALLOWED_PASSAGE_TYPES = ['listening', 'reading'];
 var ALLOWED_ASSET_TYPES = ['audio', 'image', 'other'];
 var ALLOWED_SECTIONS = ['listening', 'reading'];
 
@@ -531,18 +531,25 @@ function validateContentArtifacts(manifest, contentPackage, buildIssues) {
     }
   });
 
-  var passages = requireArray(contentPackage.passages, 'contentPackage', packageId, 'passages', '$.package.passages');
-  var passagesById = Object.create(null);
-  passages.forEach(function (passage, index) {
-    var path = '$.passages[' + index + ']';
-    var id = passage && passage.passageId;
-    requireId(id, 'passage', id, 'passageId', path + '.passageId');
-    checkEnum(passage && passage.passageType, ALLOWED_PASSAGE_TYPES, 'passage', id, 'passageType', path + '.passageType');
-    requireText(passage && passage.body, 'passage', id, 'body', path + '.body');
-    if (id && passagesById[nfc(id)]) {
-      error('duplicate_id', 'passage', id, 'passageId', path + '.passageId', 'Passage IDs must be unique.');
+  var questionGroups = requireArray(contentPackage.questionGroups || [], 'contentPackage', packageId, 'questionGroups', '$.package.questionGroups');
+  var questionGroupsById = Object.create(null);
+  questionGroups.forEach(function (group, index) {
+    var path = '$.questionGroups[' + index + ']';
+    var id = group && group.questionGroupId;
+    requireId(id, 'questionGroup', id, 'questionGroupId', path + '.questionGroupId');
+    if (id && questionGroupsById[nfc(id)]) {
+      error('duplicate_id', 'questionGroup', id, 'questionGroupId', path + '.questionGroupId', 'Question group IDs must be unique.');
     } else if (id) {
-      passagesById[nfc(id)] = passage;
+      questionGroupsById[nfc(id)] = group;
+    }
+    if (group && group.audioAssetId != null) {
+      validateAssetReference(group.audioAssetId, 'audio', 'questionGroup', id, 'audioAssetId', path + '.audioAssetId');
+    }
+    if (group && group.imageAssetId != null) {
+      validateAssetReference(group.imageAssetId, 'image', 'questionGroup', id, 'imageAssetId', path + '.imageAssetId');
+    }
+    if (!group || (group.audioAssetId == null && group.imageAssetId == null)) {
+      error('empty_question_group', 'questionGroup', id, 'audioAssetId,imageAssetId', path, 'A question group must reference at least one shared audio or image asset.');
     }
   });
 
@@ -570,9 +577,9 @@ function validateContentArtifacts(manifest, contentPackage, buildIssues) {
     } else if (id) {
       questionsById[nfc(id)] = question;
     }
-    if (question && question.passageId != null &&
-        !passagesById[nfc(question.passageId)]) {
-      error('missing_passage', 'question', id, 'passageId', path + '.passageId', 'passageId must reference a passage in this package.');
+    if (question && question.questionGroupId != null &&
+        !questionGroupsById[nfc(question.questionGroupId)]) {
+      error('missing_question_group', 'question', id, 'questionGroupId', path + '.questionGroupId', 'questionGroupId must reference a question group in this package.');
     }
     if (question && question.audioAssetId != null) {
       validateAssetReference(question.audioAssetId, 'audio', 'question', id, 'audioAssetId', path + '.audioAssetId');
@@ -706,25 +713,32 @@ function validateContentArtifacts(manifest, contentPackage, buildIssues) {
     if (!contiguous) {
       error('non_contiguous_sequence_numbers', 'test', test.testId, 'testQuestions.sequenceNumber', '$.tests.' + test.testId + '.testQuestions', 'Each test sequence must be contiguous, starting at 1.');
     }
+    if (test.testType === 'full_mock') {
+      var partCounts = [0, 0, 0, 0, 0, 0, 0];
+      testMappings.forEach(function (mapping) {
+        if (Number.isSafeInteger(mapping.partNumber) &&
+            mapping.partNumber >= 1 && mapping.partNumber <= 7) {
+          partCounts[mapping.partNumber - 1]++;
+        }
+      });
+      TOEIC_FULL_MOCK_QUESTION_COUNTS.forEach(function (expectedCount, index) {
+        if (partCounts[index] !== expectedCount) {
+          error('invalid_full_mock_part_count', 'test', test.testId, 'testQuestions.partNumber', '$.tests.' + test.testId + '.testQuestions', 'A TOEIC full_mock requires ' + expectedCount + ' questions in Part ' + (index + 1) + '; found ' + partCounts[index] + '.');
+        }
+      });
+      if (test.questionCount !== 200) {
+        error('invalid_full_mock_question_count', 'test', test.testId, 'questionCount', '$.tests.' + test.testId + '.questionCount', 'A TOEIC full_mock must contain exactly 200 questions.');
+      }
+      if (test.durationSeconds !== 7200) {
+        error('invalid_full_mock_duration', 'test', test.testId, 'durationSeconds', '$.tests.' + test.testId + '.durationSeconds', 'A TOEIC full_mock must have a duration of 120 minutes (7200 seconds).');
+      }
+    }
   });
 
   questions.forEach(function (question) {
     var id = nfc(question.questionId || '');
     if (!mappedQuestionIds[id]) {
       error('question_without_test', 'question', question.questionId, 'testQuestions', '$.questions.' + question.questionId + '.testQuestions', 'Every question must be linked to at least one published test.');
-    }
-  });
-
-  var referencedPassages = Object.create(null);
-  questions.forEach(function (question) {
-    if (question.passageId != null) referencedPassages[nfc(question.passageId)] = true;
-  });
-  passages.forEach(function (passage) {
-    if (!referencedPassages[nfc(passage.passageId || '')]) {
-      warning('unused_passage', 'passage', passage.passageId, 'passageId', '$.passages.' + passage.passageId, 'Passage is not referenced by any question.');
-    }
-    if (passage.audioAssetId != null) {
-      validateAssetReference(passage.audioAssetId, 'audio', 'passage', passage.passageId, 'audioAssetId', '$.passages.' + passage.passageId + '.audioAssetId');
     }
   });
 

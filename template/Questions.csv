@@ -1,2 +1,2 @@
-question_id,part_number,question_type,prompt,passage_id,audio_asset_id,image_asset_id,difficulty,tags,explanation,explanation_vi,is_active,updated_at
+question_id,part_number,question_type,prompt,audio_asset_id,image_asset_id,question_group_id,difficulty,tags,explanation,explanation_vi,is_active,updated_at
 sample-question,5,single_choice,The manager will _____ the report.,,,,1,"business,verb_form",A modal is followed by the base form.,,TRUE,

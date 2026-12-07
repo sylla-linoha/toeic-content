@@ -1,5 +1,5 @@
-var PUBLISHER_VERSION = '1.0.0';
-var CONTENT_SCHEMA_VERSION = 1;
+var PUBLISHER_VERSION = '1.1.0';
+var CONTENT_SCHEMA_VERSION = 2;
 
 function PublisherError(code, stage, message) {
   this.name = 'PublisherError';
