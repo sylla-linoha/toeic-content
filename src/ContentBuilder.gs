@@ -222,6 +222,15 @@ function buildContentArtifacts(rows, config, publishedAt) {
     optionsByQuestion[questionId].push(row);
   });
 
+  var questionGroups = (rows.QuestionGroups || []).map(function (row) {
+    return {
+      questionGroupId: text(row.question_group_id),
+      audioAssetId: optionalText(row.audio_asset_id),
+      imageAssetId: optionalText(row.image_asset_id),
+      contextNote: optionalText(row.context_note)
+    };
+  });
+
   var questions = activeQuestionRows.map(function (row) {
     var questionId = text(row.question_id);
     var optionRows = optionsByQuestion[questionId] || [];
@@ -276,9 +285,9 @@ function buildContentArtifacts(rows, config, publishedAt) {
       partNumber: integer(row, 'Questions', 'part_number', 'question', questionId, true),
       questionType: text(row.question_type),
       prompt: text(row.prompt),
-      passageId: optionalText(row.passage_id),
       audioAssetId: optionalText(row.audio_asset_id),
       imageAssetId: optionalText(row.image_asset_id),
+      questionGroupId: optionalText(row.question_group_id),
       difficulty: difficulty(row, 'Questions', 'difficulty', 'question', questionId),
       tags: tags,
       options: options,
@@ -289,17 +298,14 @@ function buildContentArtifacts(rows, config, publishedAt) {
     };
   });
 
-  var passages = (rows.Passages || []).map(function (row) {
-    var passageId = text(row.passage_id);
-    return {
-      passageId: passageId,
-      passageType: text(row.passage_type),
-      title: optionalText(row.title),
-      body: text(row.body),
-      audioAssetId: optionalText(row.audio_asset_id),
-      transcript: optionalText(row.transcript),
-      contextNote: optionalText(row.context_note)
-    };
+  var referencedQuestionGroupIds = Object.create(null);
+  questions.forEach(function (question) {
+    if (question.questionGroupId) {
+      referencedQuestionGroupIds[question.questionGroupId] = true;
+    }
+  });
+  questionGroups = questionGroups.filter(function (group) {
+    return !!referencedQuestionGroupIds[group.questionGroupId];
   });
 
   var vocabularyExamplesById = Object.create(null);
@@ -465,10 +471,30 @@ function buildContentArtifacts(rows, config, publishedAt) {
     }
   });
 
+  var referencedAssetIds = Object.create(null);
+  function referenceAsset(assetId) {
+    if (assetId) referencedAssetIds[assetId] = true;
+  }
+  questions.forEach(function (question) {
+    referenceAsset(question.audioAssetId);
+    referenceAsset(question.imageAssetId);
+    question.options.forEach(function (option) {
+      referenceAsset(option.imageAssetId);
+    });
+  });
+  questionGroups.forEach(function (group) {
+    referenceAsset(group.audioAssetId);
+    referenceAsset(group.imageAssetId);
+  });
+  vocabulary.forEach(function (item) {
+    referenceAsset(item.audioAssetId);
+  });
+
   var assets = [];
   (rows.Assets || []).forEach(function (row) {
     if (text(row.package_id) !== config.packageId) return;
     var assetId = text(row.asset_id);
+    if (!referencedAssetIds[assetId]) return;
     var sizeBytes = integer(row, 'Assets', 'file_size_bytes', 'asset', assetId, true);
     var durationMs = null;
     if (!isBlank(row.duration_seconds)) {
@@ -505,7 +531,7 @@ function buildContentArtifacts(rows, config, publishedAt) {
     packageId: config.packageId,
     tests: publishedTests,
     testQuestions: testQuestions,
-    passages: passages,
+    questionGroups: questionGroups,
     questions: questions,
     vocabulary: vocabulary,
     grammar: grammar
@@ -560,8 +586,8 @@ function canonicalizeContentPackage(contentPackage) {
     var sequenceOrder = (left.sequenceNumber || 0) - (right.sequenceNumber || 0);
     return sequenceOrder || compareOrdinal(left.questionId, right.questionId);
   });
-  result.passages.sort(function (left, right) {
-    return compareOrdinal(left.passageId, right.passageId);
+  result.questionGroups.sort(function (left, right) {
+    return compareOrdinal(left.questionGroupId, right.questionGroupId);
   });
   result.questions.forEach(function (question) {
     question.tags.sort(compareOrdinal);

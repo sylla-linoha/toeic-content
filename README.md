@@ -8,7 +8,7 @@ The GitHub Pages adapter is isolated in `src/GitHubPagesHosting.gs`; another hos
 
 - `src/` — Apps Script V8 source and OAuth manifest. Create one `.gs` file in the Apps Script editor for each source file.
 - `template/` — CSV header templates and a minimal one-question authoring example. Import each CSV into its own tab.
-- `examples/sample-published-manifest.json` — sample output only; the referenced package is the existing contract fixture in `docs/examples/valid-content-package.json`. It has not been uploaded.
+- `examples/sample-published-manifest.json` and `examples/sample-content-package.json` — sample output only; they have not been uploaded.
 - `test/publisher.test.js` — Node.js tests with mocked Apps Script services and mocked GitHub API responses.
 
 ## Sheet template and authoring
@@ -25,7 +25,7 @@ The GitHub Pages adapter is isolated in `src/GitHubPagesHosting.gs`; another hos
 [{"sentence":"The manager will review the report.","translationVi":"Quản lý sẽ xem báo cáo."}]
 ```
 
-The publisher reads these tabs: `Tests`, `TestQuestions`, `Questions`, `QuestionOptions`, `Passages`, `Assets`, `Vocabulary`, `VocabularyExamples` (optional), `Grammar`, `ScoringProfiles`, and `AppConfig`. `PublishingLog` is created with the documented header if it does not exist.
+The publisher reads these tabs: `Tests`, `TestQuestions`, `Questions`, `QuestionOptions`, `QuestionGroups`, `Assets`, `Vocabulary`, `VocabularyExamples` (optional), `Grammar`, `ScoringProfiles`, and `AppConfig`. `PublishingLog` is created with the documented header if it does not exist.
 
 Only tests marked `is_published=TRUE` and rows marked active are included. Mappings belonging to draft tests are ignored. Active questions must be connected to at least one published test. A published test whose `scoring_profile_id` is non-empty must reference an ID in `ScoringProfiles`.
 
@@ -58,11 +58,40 @@ Open **Apps Script → Project Settings → Script properties** and add:
 
 | Key | Example |
 |---|---|
-| `schema_version` | `1` |
+| `schema_version` | `2` |
 | `content_version` | `2026.12.1` |
 | `package_id` | `toeic-core-2026-12` |
 | `min_app_version` | `0.1.0` |
 | `assets_base_url` | `https://toeic-team.github.io/toeic-content/assets/` |
+
+## TOEIC test and media structure
+
+`TestQuestions.part_number` (and its matching `Questions.part_number`) is restricted to 1–7; Parts 1–4 are listening and Parts 5–7 are reading. A `full_mock` follows Parroto's full-length TOEIC Listening & Reading structure: 200 questions in 120 minutes, distributed as Parts 1–7 = 6, 25, 39, 30, 30, 16, 54 questions. `practice` and `diagnostic` tests may contain a subset of parts for focused practice. `question_count` counts individual questions, not media groups.
+
+`QuestionGroups` supports all three shared-media cases: (1) multiple questions share one audio, (2) multiple questions share one image, or (3) multiple questions share one image and one audio together. Create one group row with a unique `question_group_id`; fill `audio_asset_id`, `image_asset_id`, or both. Put that same `question_group_id` on every related question in `Questions`. For example, questions 32–34 may share one audio; another set of 3, 4, or more questions may share one image; and questions 62–64 may share one audio plus one image. The asset files themselves remain single rows in `Assets` and are referenced by ID.
+
+Passage screenshots are ordinary image assets, not a special passage type or a separate sheet. Add the image once to `Assets` with `asset_type=image`. Use the generic `Questions.image_asset_id` for an image attached to one question, or put the shared image in `QuestionGroups.image_asset_id` and reference the same group from every question that uses that passage. The publisher validates image/audio references against `Assets`.
+
+The sheet tabs and exact columns are represented by the CSV files under [`template/`](./template/), including the new `QuestionGroups.csv`.
+
+### Sheet inventory
+
+| Sheet | Chức năng |
+|---|---|
+| `AppConfig` | Cấu hình phiên bản schema/nội dung, mã package, phiên bản app tối thiểu và URL gốc lưu media. |
+| `Tests` | Khai báo đề thi, loại đề, thời lượng, số câu, phiên bản nội dung và scoring profile. Chỉ đề được đánh dấu `is_published=TRUE` mới được đóng gói. |
+| `TestQuestions` | Gắn câu hỏi vào đề và quy định thứ tự, section, part; mỗi câu trong đề có một dòng. |
+| `Questions` | Nội dung/cấu hình từng câu, part, audio/ảnh asset trực tiếp nếu có, nhóm tài nguyên dùng chung, độ khó và giải thích. |
+| `QuestionOptions` | Các lựa chọn của câu hỏi, gồm đáp án đúng, nhãn và giải thích tùy chọn. |
+| `QuestionGroups` | Khai báo audio/ảnh dùng chung; nhiều câu có thể cùng tham chiếu một `question_group_id`. |
+| `Assets` | Metadata để kiểm tra và dựng URL cho file audio/ảnh (loại, đường dẫn, MIME, kích thước, SHA-256). |
+| `ScoringProfiles` | Bảng quy đổi điểm Listening/Reading; được tham chiếu tùy chọn từ `Tests`. |
+| `Vocabulary` | Từ vựng và thông tin chính, bao gồm một ví dụ đơn giản, bản dịch, chủ đề và audio tùy chọn. |
+| `VocabularyExamples` | Danh sách nhiều ví dụ có thứ tự cho mỗi từ; tùy chọn. Nếu có các dòng ở đây, chúng thay thế ví dụ đơn lẻ trong `Vocabulary`. |
+| `Grammar` | Bài ngữ pháp, giải thích, ví dụ JSON và tag câu hỏi liên quan. |
+| `PublishingLog` | Nhật ký validate/publish và lỗi/checksum. Apps Script tự tạo sheet này khi cần; không cần tạo từ template. |
+
+Sheet `Passages` đã được bỏ: passage screenshot dùng chung mô hình asset ảnh thường. Không có sheet nội dung nào khác hiện là dư thừa theo source. `template/PublishingLog.csv` đã được bỏ vì chỉ là header khởi tạo cho sheet do ứng dụng tự quản lý; không xóa sheet `PublishingLog` khỏi spreadsheet đang dùng vì publisher vẫn ghi lịch sử vào đó.
 
 The script manifest requests current-spreadsheet, container UI, and outbound HTTP scopes. On first use, authorize the project with the Google account that owns the spreadsheet and has write access to the target repository's token.
 
@@ -85,7 +114,7 @@ For source-controlled deployments, copy `.clasp.json.example` to `.clasp.json`, 
 ## Manual end-to-end publishing
 
 1. Confirm GitHub Pages is enabled for the configured branch and verify the `GITHUB_PAGES_BASE_URL` opens.
-2. Stage every referenced audio/image binary under the package-scoped path, for example `assets/toeic-core-2026-12/audio/p3-0001.mp3`. Confirm the URL is publicly readable, and that the MIME type, size, and lowercase SHA-256 match the `Assets` row.
+2. Stage every referenced audio/image binary in the repository under a package-scoped path, for example `assets/toeic-core-2026-12/audio/p3-0001.mp3`. In the `Assets.storage_path` cell, store the path relative to `assets_base_url` (for this example: `toeic-core-2026-12/audio/p3-0001.mp3`, without the leading `assets/`). Confirm the resulting public URL is readable, and that MIME type, byte size, and lowercase SHA-256 match the `Assets` row.
 3. Set a new `content_version` in `AppConfig` and set each intended `Tests.content_version` to the same value. Never reuse a released version for changed content.
 4. Reload the sheet and choose **TOEIC Publisher → Validate Content**. Fix every error; warnings are recorded and shown but do not block publishing.
 5. Choose **TOEIC Publisher → Publish Content**. The publisher revalidates, creates compact canonical UTF-8 bytes, computes package SHA-256 and exact byte size, uploads the immutable package, and then updates `content/manifest.json`.

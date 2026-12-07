@@ -7,18 +7,18 @@ var SHEET_HEADERS = {
   TestQuestions: [
     'test_id', 'question_id', 'sequence_number', 'section', 'part_number'
   ],
+  QuestionGroups: [
+    'question_group_id', 'audio_asset_id', 'image_asset_id', 'context_note'
+  ],
   Questions: [
-    'question_id', 'part_number', 'question_type', 'prompt', 'passage_id',
-    'audio_asset_id', 'image_asset_id', 'difficulty', 'tags', 'explanation',
+    'question_id', 'part_number', 'question_type', 'prompt',
+    'audio_asset_id', 'image_asset_id', 'question_group_id', 'difficulty',
+    'tags', 'explanation',
     'explanation_vi', 'is_active', 'updated_at'
   ],
   QuestionOptions: [
     'option_id', 'question_id', 'option_label', 'option_text',
     'option_image_asset_id', 'is_correct', 'explanation'
-  ],
-  Passages: [
-    'passage_id', 'passage_type', 'title', 'body', 'audio_asset_id',
-    'transcript', 'context_note'
   ],
   Assets: [
     'asset_id', 'package_id', 'asset_type', 'storage_path', 'mime_type',

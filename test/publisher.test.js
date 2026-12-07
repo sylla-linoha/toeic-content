@@ -78,9 +78,9 @@ function makeRows() {
     part_number: '5',
     question_type: 'single_choice',
     prompt: 'The manager will _____ the report.',
-    passage_id: '',
     audio_asset_id: '',
     image_asset_id: '',
+    question_group_id: '',
     difficulty: '1',
     tags: 'business,verb_form',
     explanation: 'A modal is followed by the base form.',
@@ -121,7 +121,7 @@ function makeRows() {
     ],
     Questions: questions,
     QuestionOptions: [...commonOptions('q-001'), ...commonOptions('q-002')],
-    Passages: [],
+    QuestionGroups: [],
     Assets: [],
     Vocabulary: [],
     VocabularyExamples: [],
@@ -132,7 +132,7 @@ function makeRows() {
 
 function appConfig() {
   return {
-    schema_version: '1',
+    schema_version: '2',
     content_version: '2026.12.1',
     package_id: 'toeic-sample',
     min_app_version: '0.1.0',
@@ -220,16 +220,14 @@ test('reads configured tabs by header and fails explicitly for missing required 
   );
 });
 
-test('sample published artifacts match the Flutter fixture contract and canonical bytes', () => {
+test('sample published artifacts match the current schema and canonical bytes', () => {
   const context = makeContext();
   const manifestPath = path.join(__dirname, '..', 'examples', 'sample-published-manifest.json');
   const packagePath = path.join(
     __dirname,
     '..',
-    '..',
-    'docs',
     'examples',
-    'valid-content-package.json',
+    'sample-content-package.json',
   );
   const manifestText = fs.readFileSync(manifestPath, 'utf8').trimEnd();
   const manifest = JSON.parse(manifestText);
@@ -238,7 +236,7 @@ test('sample published artifacts match the Flutter fixture contract and canonica
   const result = context.validateContentArtifacts(manifest, contentPackage);
 
   assert.equal(context.canonicalStringify(manifest), manifestText);
-  assert.equal(result.errors.length, 0);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
   assert.equal(result.warnings.length, 0);
   assert.equal(
     crypto.createHash('sha256').update(packageText, 'utf8').digest('hex'),
@@ -252,16 +250,35 @@ test('builds valid deterministic canonical package and matching manifest metadat
   const config = resolvedConfiguration(context);
   assert.equal(config.issues.length, 0);
   const rows = makeRows();
+  rows.QuestionGroups.push({
+    _rowNumber: 2,
+    question_group_id: 'unused-group',
+    audio_asset_id: 'unused-audio',
+    image_asset_id: '',
+    context_note: '',
+  });
+  rows.Assets.push({
+    _rowNumber: 2,
+    asset_id: 'unused-audio',
+    package_id: 'toeic-sample',
+    asset_type: 'audio',
+    storage_path: 'audio/unused.mp3',
+    mime_type: 'audio/mpeg',
+    file_size_bytes: '100',
+    sha256: 'a'.repeat(64),
+    duration_seconds: '10',
+  });
   const first = context.buildContentArtifacts(
     rows,
     config.config,
     '2026-12-05T08:00:00.000Z',
   );
   const reordered = makeRows();
+  reordered.QuestionGroups = [...rows.QuestionGroups].reverse();
+  reordered.Assets = [...rows.Assets].reverse();
   reordered.Tests.reverse();
   reordered.TestQuestions.reverse();
   reordered.Questions.reverse();
-  reordered.Passages.reverse();
   reordered.Vocabulary.reverse();
   reordered.Grammar.reverse();
   const second = context.buildContentArtifacts(
@@ -291,6 +308,94 @@ test('builds valid deterministic canonical package and matching manifest metadat
   assert.deepEqual(
     Array.from(first.contentPackage.questions[0].options, item => item.label),
     ['A', 'B'],
+  );
+  assert.deepEqual(Array.from(first.contentPackage.questionGroups), []);
+  assert.deepEqual(Array.from(first.manifest.assets), []);
+});
+
+test('builds and validates groups sharing audio, image, or both across three questions', () => {
+  const context = makeContext();
+  const config = resolvedConfiguration(context);
+  const rows = makeRows();
+  const questionTemplate = rows.Questions[0];
+  const optionTemplates = rows.QuestionOptions.slice(0, 2);
+  const groupIds = ['audio-only', 'image-only', 'audio-and-image'];
+  const mediaByGroup = [
+    { audio_asset_id: 'shared-audio', image_asset_id: '' },
+    { audio_asset_id: '', image_asset_id: 'shared-image' },
+    { audio_asset_id: 'combined-audio', image_asset_id: 'combined-image' },
+  ];
+  rows.QuestionGroups = groupIds.map((question_group_id, index) => ({
+    _rowNumber: index + 2,
+    question_group_id,
+    ...mediaByGroup[index],
+    context_note: '',
+  }));
+  rows.Assets = [
+    ['shared-audio', 'audio', 'audio/shared.mp3', 'audio/mpeg', '10'],
+    ['shared-image', 'image', 'images/shared.jpg', 'image/jpeg', ''],
+    ['combined-audio', 'audio', 'audio/combined.mp3', 'audio/mpeg', '12'],
+    ['combined-image', 'image', 'images/combined.jpg', 'image/jpeg', ''],
+  ].map(([asset_id, asset_type, storage_path, mime_type, duration_seconds], index) => ({
+    _rowNumber: index + 2,
+    asset_id,
+    package_id: 'toeic-sample',
+    asset_type,
+    storage_path,
+    mime_type,
+    file_size_bytes: '1024',
+    sha256: String(index + 1).repeat(64),
+    duration_seconds,
+  }));
+  rows.Questions = [];
+  rows.TestQuestions = [];
+  rows.QuestionOptions = [];
+  for (let index = 0; index < 9; index++) {
+    const questionId = `shared-q${index + 1}`;
+    rows.Questions.push({
+      ...questionTemplate,
+      question_id: questionId,
+      question_group_id: groupIds[Math.floor(index / 3)],
+    });
+    rows.TestQuestions.push({
+      _rowNumber: index + 2,
+      test_id: 'sample-test',
+      question_id: questionId,
+      sequence_number: String(index + 1),
+      section: 'reading',
+      part_number: '5',
+    });
+    optionTemplates.forEach((option, optionIndex) => {
+      rows.QuestionOptions.push({
+        ...option,
+        option_id: `${questionId}-${optionIndex ? 'b' : 'a'}`,
+        question_id: questionId,
+        _rowNumber: rows.QuestionOptions.length + 2,
+      });
+    });
+  }
+  rows.Tests[0].question_count = '9';
+
+  const artifacts = context.buildContentArtifacts(
+    rows,
+    config.config,
+    '2026-12-05T08:00:00.000Z',
+  );
+  const validation = context.validateContentArtifacts(
+    artifacts.manifest,
+    artifacts.contentPackage,
+    artifacts.buildIssues,
+  );
+
+  assert.equal(validation.errors.length, 0, JSON.stringify(validation.errors));
+  assert.equal(validation.warnings.length, 0);
+  assert.equal(artifacts.contentPackage.questionGroups.length, 3);
+  assert.equal(artifacts.manifest.assets.length, 4);
+  assert.deepEqual(
+    groupIds.map(groupId => artifacts.contentPackage.questions.filter(
+      question => question.questionGroupId === groupId,
+    ).length),
+    [3, 3, 3],
   );
 });
 
